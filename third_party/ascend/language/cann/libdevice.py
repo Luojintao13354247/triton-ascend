@@ -331,12 +331,16 @@ def atan(arg0, _semantic=None):
 
 
 @core.extern
-def tanh(arg0, _semantic=None):
+def tanh(arg0, _semantic=None, *, high_precision: bool = False):
     """
     Computes the hyperbolic tangent of input parameter x.
 
     :param arg0: ``x``. Supported dtype(s): ``float32``.
     :type arg0: scalar or tl.tensor
+    :param high_precision: keyword-only, defaults to False. fp32 only.
+        ``True`` uses the high-precision ``__hmf_tanh_fp32`` (aligned with
+        aclnn), supported on A5/A6 only; ``False`` (default) uses the
+        high-performance ``__hmf_fast_tanh_fp32``. Other dtypes ignore it.
     :return: The hyperbolic tangent of input x.
     :rtype: ``float32``
     """
@@ -346,13 +350,20 @@ def tanh(arg0, _semantic=None):
         arg0 = _semantic.cast(arg0, core.float32)
 
     if _is_a3_target(_semantic) and original_dtype == core.dtype("fp32"):
+        if high_precision:
+            core.static_print("libdevice.tanh high_precision is unsupported on A3 for now.")
+            core.static_assert(False)
+        # A3: high-performance only (same as fast_tanhf).
         res = _libdevice_elementwise("", "", [arg0], {
-            (core.dtype("fp32"), ): ("__hmf_tanh_fp32", core.dtype("fp32")),
-        }, is_pure=True, workspace=(1, core.float32, True), _semantic=_semantic)
+            (core.dtype("fp32"), ): ("__hmf_fast_tanh_fp32", core.dtype("fp32")),
+        }, is_pure=True, workspace=(3, core.float32, True), _semantic=_semantic)
     else:
         if (_is_a5_target(_semantic) or _is_a6_target(_semantic)) and original_dtype == core.dtype("fp32"):
+            # A5/A6: high-precision (aclnn-aligned) or high-performance.
             dispatch = {
-                (core.dtype("fp32"), ): ("__hmf_tanh_fp32", core.dtype("fp32")),
+                (core.dtype("fp32"), ): (
+                    "__hmf_tanh_fp32" if high_precision else "__hmf_fast_tanh_fp32",
+                    core.dtype("fp32")),
             }
         else:
             dispatch = {
